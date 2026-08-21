@@ -14,6 +14,7 @@ const configpkg = @import("../../../config.zig");
 const datastruct = @import("../../../datastruct/main.zig");
 const font = @import("../../../font/main.zig");
 const input = @import("../../../input.zig");
+const Measurement = @import("../../../measurement.zig");
 const internal_os = @import("../../../os/main.zig");
 const renderer = @import("../../../renderer.zig");
 const terminal = @import("../../../terminal/main.zig");
@@ -570,6 +571,8 @@ pub const Surface = extern struct {
     };
 
     const Private = struct {
+        measurement: ?Measurement = null,
+
         /// The configuration that this surface is using.
         config: ?*Config = null,
 
@@ -763,6 +766,7 @@ pub const Surface = extern struct {
             .shell_integration = overrides.shell_integration,
             .working_directory = if (overrides.working_directory) |wd| alloc.dupeZ(u8, wd) catch null else null,
         };
+        priv.measurement = Measurement.init(alloc) catch unreachable;
         return self;
     }
 
@@ -1876,6 +1880,8 @@ pub const Surface = extern struct {
     fn dispose(self: *Self) callconv(.c) void {
         const priv = self.private();
 
+        priv.measurement.?.writeToFile(global.io(), "apprt-keyevent.txt") catch {};
+
         if (priv.config) |v| {
             v.unref();
             priv.config = null;
@@ -2763,6 +2769,10 @@ pub const Surface = extern struct {
         gtk_mods: gdk.ModifierType,
         self: *Self,
     ) callconv(.c) c_int {
+        if (keyval >= 'a' and keyval <= 'z') {
+            self.private().measurement.?.add(global.io(), Application.default().allocator(), @intCast(keyval)) catch {};
+        }
+
         return @intFromBool(self.keyEvent(
             .press,
             ec_key,
