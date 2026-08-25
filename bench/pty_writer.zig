@@ -39,8 +39,9 @@ pub fn main(init: std.process.Init) !void {
     try writeColor(writer, .black);
     var state: Color = .black;
 
+    _ = try io.sleep(std.Io.Duration.fromSeconds(5), std.Io.Clock.awake);
+
     for (0..NUM_SAMPLES) |i| {
-        // Take the timestamp immediately after read().
         const timestamp = std.Io.Timestamp.now(io, std.Io.Clock.awake).toNanoseconds();
 
         state = switch (state) {
