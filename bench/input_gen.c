@@ -10,7 +10,6 @@
 #include <unistd.h>
 
 #define NUM_SAMPLES 1000
-#define DELAY_NS (10 * 1000 * 1000) // 10ms
 
 static void emit(int fd, int type, int code, int val)
 {
@@ -117,7 +116,8 @@ int main(void)
 
         struct timespec delay = {
             .tv_sec = 0,
-            .tv_nsec = DELAY_NS,
+            // sleep random duration between 20-120ms
+            .tv_nsec = (20 + (rand() % 100)) * 1000 * 1000,
         };
         nanosleep(&delay, NULL);
     }
