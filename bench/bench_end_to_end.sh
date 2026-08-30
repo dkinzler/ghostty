@@ -6,14 +6,14 @@ case "$1" in
         'kitty'
         './pty_full'
       )
-      files=("input.txt", "pty.txt" "capture.txt")
+      files=("input.txt" "pty.txt" "capture.txt")
       ;;
     alacritty)
       command=(
         'alacritty'
         '--command=./pty_full'
       )
-      files=("input.txt", "pty.txt" "capture.txt")
+      files=("input.txt" "pty.txt" "capture.txt")
       ;;
     ghostty)
       command=(
@@ -21,7 +21,7 @@ case "$1" in
         '--config-default-files=false'
         '--command=direct:./pty_full'
       )
-      files=("input.txt", "pty.txt" "capture.txt")
+      files=("input.txt" "pty.txt" "capture.txt")
       ;;
     *)
         echo "Error: unknown terminal '$1'" >&2
@@ -47,13 +47,16 @@ sleep 4
 # note that both input generator and screen capture
 # have the number of samples hardcoded as 1000 and will
 # exit automatically after that
-./screen_capture/capture > capture.txt
+./screen_capture/capture > capture.txt &
 
 # give screen capture some time to set up
 sleep 1
 
 # generate key events
 sudo ./input_gen > input.txt
+
+# give other programs some time to process last input
+sleep 2
 
 # kill the reader/writer, this will also close the terminal
 pkill --signal SIGINT pty_full

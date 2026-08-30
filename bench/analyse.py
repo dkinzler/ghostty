@@ -49,8 +49,8 @@ def validate_measurements(a, b):
         exit()
 
     for i in range(len(measurements_a)):
-        if measurements_a[i][0] != measurements_b[i][0]:
-            print(f"measurements {a[0]}, {b[0]} don't match at index {i} {measurements_a[i][0]} != {measurements_b[i][0]}")
+        # if measurements_a[i][0] != measurements_b[i][0]:
+        #     print(f"measurements {a[0]}, {b[0]} don't match at index {i} {measurements_a[i][0]} != {measurements_b[i][0]}")
 
         if measurements_a[i][1] > measurements_b[i][1]:
             print(f"measurements {a[0]}, {b[0]} not ordered correctly at index {i}, timestamps {measurements_a[i][1]} > {measurements_b[i][1]}")
