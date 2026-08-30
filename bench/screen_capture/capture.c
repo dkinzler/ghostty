@@ -600,10 +600,10 @@ main(void)
         uint8_t *pixels = buffer_data;
 
         // Assume the target region will be at the top left 
-        // of the screen. Let's take the pixel at height=100
+        // of the screen. Let's take the pixel at height=80
         // and width=20. We choose the height a bit higher so
         // that we don't fail e.g. if the status bar is active.
-        size_t offset = (100*width + 20)*4;
+        size_t offset = (80*width + 20)*4;
 
         // Check if pixel value changed and if so record a sample.
         bool is_white = pixels[offset + 0] > 200 &&

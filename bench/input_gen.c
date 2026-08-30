@@ -117,7 +117,7 @@ int main(void)
         struct timespec delay = {
             .tv_sec = 0,
             // sleep random duration between 20-120ms
-            .tv_nsec = (20 + (rand() % 100)) * 1000 * 1000,
+            .tv_nsec = (100 + (rand() % 10)) * 1000 * 1000,
         };
         nanosleep(&delay, NULL);
     }
