@@ -471,6 +471,12 @@ fn drawFrame(self: *Thread, now: bool) void {
     // when we're forced to via `now`.
     if (!now and self.renderer.hasVsync()) return;
 
+    if (self.renderer.benchmark_state_has_update_thread) {
+        self.renderer.benchmark_state_has_update_thread = false;
+        global.measurements().surface_redraw = true;
+        global.measurements().add(.RENDER_DRAW_FRAME_THREAD, 'a') catch {};
+    }
+
     if (apprt.must_draw_from_app_thread) {
         _ = self.app_mailbox.push(
             .{ .redraw_surface = self.surface },

@@ -316,6 +316,11 @@ fn redrawSurface(
 ) !void {
     if (!self.hasRtSurface(surface)) return;
 
+    if (global.measurements().surface_redraw) {
+        global.measurements().surface_redraw = false;
+        global.measurements().add(.GTK_SURFACE_REDRAW, 'a') catch {};
+    }
+
     _ = try rt_app.performAction(
         .{ .surface = surface.core() },
         .render,

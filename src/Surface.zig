@@ -21,7 +21,6 @@ const assert = @import("quirks.zig").inlineAssert;
 const Allocator = std.mem.Allocator;
 const ArenaAllocator = std.heap.ArenaAllocator;
 const global = @import("global.zig");
-const Measurement = @import("measurement.zig");
 const oni = @import("oniguruma");
 const simd = @import("simd/main.zig");
 const crash = @import("crash/main.zig");
@@ -68,8 +67,6 @@ alloc: Allocator,
 
 /// The app that this surface is attached to.
 app: *App,
-
-measurement: Measurement,
 
 /// The windowing system surface and app.
 rt_app: *apprt.runtime.App,
@@ -602,7 +599,6 @@ pub fn init(
         },
         .alloc = alloc,
         .app = app,
-        .measurement = try Measurement.init(alloc),
         .rt_app = rt_app,
         .rt_surface = rt_surface,
         .font_grid_key = font_grid_key,
@@ -847,10 +843,6 @@ pub fn deinit(self: *Surface) void {
     if (self.renderer_state.preedit) |p| self.alloc.free(p.codepoints);
     self.alloc.destroy(self.renderer_state.mutex);
     self.config.deinit();
-
-    self.measurement.writeToFile(global.io(), "core-keycallback.txt") catch |err| {
-        log.err("error writing core surface key callback measurements to file err={}", .{err});
-    };
 
     log.info("surface closed id={x}", .{self.id});
 }
@@ -2685,7 +2677,7 @@ pub fn keyCallback(
     if (event_orig.utf8.len == 1 and event_orig.action == .press) {
         const c = event_orig.utf8[0];
         if ('a' <= c and c <= 'z') {
-            try self.measurement.add(global.io(), self.alloc, c);
+            try global.measurements().add(.SURFACE_KEY_CALLBACK, c);
         }
     }
 

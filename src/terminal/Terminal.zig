@@ -39,6 +39,8 @@ const Page = pagepkg.Page;
 const Cell = pagepkg.Cell;
 const Row = pagepkg.Row;
 
+const global = @import("../global.zig");
+
 const log = std.log.scoped(.terminal);
 
 /// Default tabstop interval
@@ -360,6 +362,7 @@ pub fn deinit(self: *Terminal, alloc: Allocator) void {
     self.title.deinit(alloc);
     self.glyph_glossary.deinit(alloc);
     if (self.kitty_dnd) |dnd| dnd.destroy(alloc);
+
     self.* = undefined;
 }
 

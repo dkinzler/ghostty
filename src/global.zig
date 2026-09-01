@@ -14,6 +14,7 @@ const apprt = @import("apprt.zig");
 const assert = @import("quirks.zig").inlineAssert;
 const allocTmpDir = @import("os/file.zig").allocTmpDir;
 const freeTmpDir = @import("os/file.zig").freeTmpDir;
+const Measurements = @import("measurement.zig");
 
 // This file should only be imported for certain platforms.
 comptime {
@@ -82,6 +83,7 @@ pub fn init(opts: InitOpts) !void {
         .logging = .{},
         .rlimits = .{},
         .resources_dir = .{},
+        .measurements = undefined,
     };
     const self = &state.?;
     errdefer deinit();
@@ -109,6 +111,8 @@ pub fn init(opts: InitOpts) !void {
         std.heap.c_allocator
     else
         unreachable;
+
+    self.measurements = try .init(self.alloc);
 
     // Set up our main I/O implementation (fully threaded w/allocator). Note
     // that we cannot use any implementation supplied from main at this point,
@@ -231,6 +235,8 @@ pub fn init(opts: InitOpts) !void {
 /// Asserts that the state exists.
 pub fn deinit() void {
     const self = &state.?;
+
+    self.measurements.writeFiles() catch unreachable;
 
     self.resources_dir.deinit(self.alloc);
 
@@ -371,6 +377,10 @@ pub fn action() ?cli.ghostty.Action {
     return state.?.action;
 }
 
+pub fn measurements() *Measurements {
+    return &state.?.measurements;
+}
+
 /// This represents the global process state. There should only
 /// be one of these at any given moment. This is extracted into a dedicated
 /// struct because it is reused by main and the static C lib.
@@ -386,6 +396,7 @@ pub const GlobalState = struct {
     action: ?cli.ghostty.Action,
     logging: Logging,
     rlimits: ResourceLimits = .{},
+    measurements: Measurements,
 
     /// The app resources directory, equivalent to zig-out/share when we build
     /// from source. This is null if we can't detect it.

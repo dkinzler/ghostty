@@ -255,6 +255,15 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
         /// wakeup.
         kitty_animation_next_ms: ?u64 = null,
 
+        benchmark_state: BenchmarkColor = .BLACK,
+        benchmark_state_has_update_thread: bool = false,
+        benchmark_state_has_update_renderer: bool = false,
+
+        const BenchmarkColor = enum {
+            BLACK,
+            WHITE,
+        };
+
         const HighlightTag = enum(u8) {
             search_match,
             search_match_selected,
@@ -1341,6 +1350,28 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
 
                     // Scroll
                     state.terminal.scrollViewport(.bottom);
+                }
+
+                // Benchmark
+                const cell = state.terminal.screens.active.pages.getCell(.{ .active = .{ .x = 0, .y = 0 } });
+                if (cell) |c| {
+                    const style = c.style();
+                    switch (style.bg_color) {
+                        .rgb => |color| {
+                            const is_white = color.r == 255 and color.g == 255 and color.b == 255;
+                            const is_black = color.r == 0 and color.g == 0 and color.b == 0;
+                            const bench_color: ?BenchmarkColor = if (is_white) .WHITE else if (is_black) .BLACK else null;
+                            if (bench_color) |bc| {
+                                if (self.benchmark_state != bc) {
+                                    self.benchmark_state = bc;
+                                    self.benchmark_state_has_update_thread = true;
+                                    self.benchmark_state_has_update_renderer = true;
+                                    global.measurements().add(.RENDER_UPDATE_FRAME, if (bc == .BLACK) 'b' else 'w') catch {};
+                                }
+                            }
+                        },
+                        else => {},
+                    }
                 }
 
                 // Begin the update of our terminal state. Work that
