@@ -17,7 +17,7 @@ case "$1" in
       ;;
     ghostty)
       command=(
-        '../zig-out/bin/ghostty'
+        '/home/slartibartfast/Documents/ghostty/zig-out/bin/ghostty'
         '--config-default-files=false'
         '--command=direct:./pty_full'
       )
