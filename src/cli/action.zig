@@ -23,9 +23,10 @@ pub fn detectArgs(comptime E: type, alloc: Allocator, args: std.process.Args) !?
 /// The comptime type E must be an enum with the available actions.
 /// If the type E has a decl `detectSpecialCase`, then it will be called
 /// for each argument to allow handling of special cases. The function
+/// also gets passed the current pending and fallback actions. The
 /// signature for `detectSpecialCase` should be:
 ///
-///   fn detectSpecialCase(arg: []const u8) ?SpecialCase(E)
+///   fn detectSpecialCase(arg: []const u8, pending: ?E, fallback: ?E) ?SpecialCase(E)
 ///
 pub fn detectIter(
     comptime E: type,
@@ -36,11 +37,10 @@ pub fn detectIter(
     while (iter.next()) |arg| {
         // Allow handling of special cases.
         if (@hasDecl(E, "detectSpecialCase")) special: {
-            const special = E.detectSpecialCase(arg) orelse break :special;
+            const special = E.detectSpecialCase(arg, pending, fallback) orelse break :special;
             switch (special) {
-                .action => |a| return a,
+                .stop => |a| return a,
                 .fallback => |a| fallback = a,
-                .abort_if_no_action => if (pending == null) return null,
             }
         }
 
@@ -65,16 +65,11 @@ pub fn detectIter(
 /// return this enum in order to perform various special case actions.
 pub fn SpecialCase(comptime E: type) type {
     return union(enum) {
-        /// Immediately return this action.
-        action: E,
+        /// Immediately return this action or null.
+        stop: ?E,
 
         /// Return this action if no other action is found.
         fallback: E,
-
-        /// If there is no pending action (we haven't seen an action yet)
-        /// then we should return no action. This is kind of weird but is
-        /// a special case to allow "-e" in Ghostty.
-        abort_if_no_action,
     };
 }
 
@@ -145,9 +140,9 @@ test "detect special case action" {
         foo,
         bar,
 
-        pub fn detectSpecialCase(arg: []const u8) ?SpecialCase(@This()) {
+        pub fn detectSpecialCase(arg: []const u8, _: ?@This(), _: ?@This()) ?SpecialCase(@This()) {
             return if (std.mem.eql(u8, arg, "--special"))
-                .{ .action = .foo }
+                .{ .stop = .foo }
             else
                 null;
         }
@@ -191,7 +186,7 @@ test "detect special case fallback" {
         foo,
         bar,
 
-        pub fn detectSpecialCase(arg: []const u8) ?SpecialCase(@This()) {
+        pub fn detectSpecialCase(arg: []const u8, _: ?@This(), _: ?@This()) ?SpecialCase(@This()) {
             return if (std.mem.eql(u8, arg, "--special"))
                 .{ .fallback = .foo }
             else
@@ -227,51 +222,5 @@ test "detect special case fallback" {
         defer iter.deinit();
         const result = try detectIter(Enum, &iter);
         try testing.expectEqual(Enum.bar, result.?);
-    }
-}
-
-test "detect special case abort_if_no_action" {
-    const testing = std.testing;
-    const alloc = testing.allocator;
-    const Enum = enum {
-        foo,
-        bar,
-
-        pub fn detectSpecialCase(arg: []const u8) ?SpecialCase(@This()) {
-            return if (std.mem.eql(u8, arg, "-e"))
-                .abort_if_no_action
-            else
-                null;
-        }
-    };
-
-    {
-        var iter = try std.process.Args.IteratorGeneral(.{}).init(
-            alloc,
-            "-e",
-        );
-        defer iter.deinit();
-        const result = try detectIter(Enum, &iter);
-        try testing.expect(result == null);
-    }
-
-    {
-        var iter = try std.process.Args.IteratorGeneral(.{}).init(
-            alloc,
-            "+foo -e",
-        );
-        defer iter.deinit();
-        const result = try detectIter(Enum, &iter);
-        try testing.expectEqual(Enum.foo, result.?);
-    }
-
-    {
-        var iter = try std.process.Args.IteratorGeneral(.{}).init(
-            alloc,
-            "-e +bar",
-        );
-        defer iter.deinit();
-        const result = try detectIter(Enum, &iter);
-        try testing.expect(result == null);
     }
 }

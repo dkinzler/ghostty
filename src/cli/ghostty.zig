@@ -86,18 +86,24 @@ pub const Action = enum {
     // Use IPC to tell the running Ghostty to toggle the quick terminal.
     @"toggle-quick-terminal",
 
-    pub fn detectSpecialCase(arg: []const u8) ?SpecialCase(Action) {
-        // If we see a "-e" and we haven't seen a command yet, then
-        // we are done looking for commands. This special case enables
-        // `ghostty -e ghostty +command`. If we've seen a command we
-        // still want to keep looking because
-        // `ghostty +command -e +command` is invalid.
-        if (std.mem.eql(u8, arg, "-e")) return .abort_if_no_action;
+    pub fn detectSpecialCase(arg: []const u8, pending: ?Action, fallback: ?Action) ?SpecialCase(Action) {
+        // If we see "-e" with no pending command or certain commands like
+        // +new-window, we are done looking. This special case enables
+        // `ghostty -e ghostty +command`, `ghostty +new-window -e x --help`
+        // and similar instances to work. For all other commands we still
+        // want to keep looking because `ghostty +command -e +command` is
+        // invalid.
+        if (std.mem.eql(u8, arg, "-e")) {
+            if (pending == null or pending == .@"new-window" or pending == .@"new-tab") {
+                return .{ .stop = pending orelse fallback };
+            }
+        }
 
         // Special case, --version always outputs the version no
-        // matter what, no matter what other args exist.
+        // matter what other args exist, except in the case above
+        // after -e.
         if (std.mem.eql(u8, arg, "--version")) {
-            return .{ .action = .version };
+            return .{ .stop = .version };
         }
 
         // --help matches "help" but if a subcommand is specified
@@ -219,7 +225,7 @@ pub const Action = enum {
     }
 };
 
-test "parse action none" {
+test "parse action: none" {
     const testing = std.testing;
     const alloc = testing.allocator;
 
@@ -232,7 +238,7 @@ test "parse action none" {
     try testing.expect(action == null);
 }
 
-test "parse action version" {
+test "parse action: version" {
     const testing = std.testing;
     const alloc = testing.allocator;
 
@@ -243,7 +249,7 @@ test "parse action version" {
         );
         defer iter.deinit();
         const action = try actionpkg.detectIter(Action, &iter);
-        try testing.expect(action.? == .version);
+        try testing.expect(action == .version);
     }
 
     {
@@ -253,7 +259,7 @@ test "parse action version" {
         );
         defer iter.deinit();
         const action = try actionpkg.detectIter(Action, &iter);
-        try testing.expect(action.? == .version);
+        try testing.expect(action == .version);
     }
 
     {
@@ -263,13 +269,18 @@ test "parse action version" {
         );
         defer iter.deinit();
         const action = try actionpkg.detectIter(Action, &iter);
-        try testing.expect(action.? == .version);
+        try testing.expect(action == .version);
     }
-}
 
-test "parse action plus" {
-    const testing = std.testing;
-    const alloc = testing.allocator;
+    {
+        var iter = try std.process.Args.IteratorGeneral(.{}).init(
+            alloc,
+            "+list-keybinds --version",
+        );
+        defer iter.deinit();
+        const action = try actionpkg.detectIter(Action, &iter);
+        try testing.expect(action == .version);
+    }
 
     {
         var iter = try std.process.Args.IteratorGeneral(.{}).init(
@@ -278,7 +289,7 @@ test "parse action plus" {
         );
         defer iter.deinit();
         const action = try actionpkg.detectIter(Action, &iter);
-        try testing.expect(action.? == .version);
+        try testing.expect(action == .version);
     }
 
     {
@@ -288,7 +299,7 @@ test "parse action plus" {
         );
         defer iter.deinit();
         const action = try actionpkg.detectIter(Action, &iter);
-        try testing.expect(action.? == .version);
+        try testing.expect(action == .version);
     }
 
     {
@@ -298,11 +309,56 @@ test "parse action plus" {
         );
         defer iter.deinit();
         const action = try actionpkg.detectIter(Action, &iter);
-        try testing.expect(action.? == .version);
+        try testing.expect(action == .version);
     }
 }
 
-test "parse action plus ignores -e" {
+test "parse action: help" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    {
+        var iter = try std.process.Args.IteratorGeneral(.{}).init(
+            alloc,
+            "--a=42 --b --b-f=false --help",
+        );
+        defer iter.deinit();
+        const action = try actionpkg.detectIter(Action, &iter);
+        try testing.expect(action == .help);
+    }
+
+    {
+        var iter = try std.process.Args.IteratorGeneral(.{}).init(
+            alloc,
+            "+list-fonts --a=42 --b --b-f=false --help",
+        );
+        defer iter.deinit();
+        const action = try actionpkg.detectIter(Action, &iter);
+        try testing.expect(action == .@"list-fonts");
+    }
+
+    {
+        var iter = try std.process.Args.IteratorGeneral(.{}).init(
+            alloc,
+            "--help +new-window -e cmd +arg",
+        );
+        defer iter.deinit();
+        const action = try actionpkg.detectIter(Action, &iter);
+        try testing.expect(action == .@"new-window");
+    }
+
+    {
+        var iter = try std.process.Args.IteratorGeneral(.{}).init(
+            alloc,
+            "--help -e cmd +arg",
+        );
+        defer iter.deinit();
+        const action = try actionpkg.detectIter(Action, &iter);
+        try testing.expect(action == .help);
+    }
+}
+
+test "parse action: ignore args after -e" {
     const testing = std.testing;
     const alloc = testing.allocator;
 
@@ -319,6 +375,26 @@ test "parse action plus ignores -e" {
     {
         var iter = try std.process.Args.IteratorGeneral(.{}).init(
             alloc,
+            "+new-window --a=42 -e +new-window --help --version",
+        );
+        defer iter.deinit();
+        const action = try actionpkg.detectIter(Action, &iter);
+        try testing.expect(action == .@"new-window");
+    }
+
+    {
+        var iter = try std.process.Args.IteratorGeneral(.{}).init(
+            alloc,
+            "+new-tab --a=42 -e --version",
+        );
+        defer iter.deinit();
+        const action = try actionpkg.detectIter(Action, &iter);
+        try testing.expect(action == .@"new-tab");
+    }
+
+    {
+        var iter = try std.process.Args.IteratorGeneral(.{}).init(
+            alloc,
             "+list-fonts --a=42 -e +version",
         );
         defer iter.deinit();
@@ -326,5 +402,15 @@ test "parse action plus ignores -e" {
             actionpkg.DetectError.MultipleActions,
             actionpkg.detectIter(Action, &iter),
         );
+    }
+
+    {
+        var iter = try std.process.Args.IteratorGeneral(.{}).init(
+            alloc,
+            "-e cmd +arg --help",
+        );
+        defer iter.deinit();
+        const action = try actionpkg.detectIter(Action, &iter);
+        try testing.expect(action == null);
     }
 }
