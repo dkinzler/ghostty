@@ -1310,18 +1310,38 @@ test "parseIntoField: tagged union missing tag" {
     );
 }
 
+/// Specifies how an args iterator should filter out action arguments
+/// like `+list-fonts`, because these should have been parsed before
+/// this iterator is created. Depending on the action, there might be
+/// other valid arguments that can start with `+`, so we can't simply
+/// skip all of these.
+pub const ActionFilter = union(enum) {
+    /// Don't skip any args starting with `+`. Useful if there is no
+    /// explicit action but other args might start with `+`, e.g.
+    /// `ghostty -e command +x`.
+    none,
+    /// Skip the first arg matching this action string, which should
+    /// not contain the leading `+`. Useful if there is an explicit
+    /// action arg and other args might start with `+` as well, e.g.
+    /// `ghostty +new-window -e ghostty +new-window`.
+    skip_once: []const u8,
+    /// Skip all args starting with `+`. Useful if there might be an
+    /// action arg but no other valid args can start with `+`.
+    skip_all,
+};
+
 /// An iterator that considers its location to be CLI args. It
 /// iterates through an underlying iterator and increments a counter
 /// to track the current CLI arg index.
-///
-/// This also ignores any argument that starts with `+`. It assumes that
-/// actions were parsed out before this iterator was created.
 pub fn ArgsIterator(comptime Iterator: type) type {
     return struct {
         const Self = @This();
 
         /// The underlying args iterator.
         iterator: Iterator,
+
+        /// Policy for filtering out an action arg if there is one.
+        action_filter: ActionFilter,
 
         /// Our current index into the iterator. This is 1-indexed.
         /// The 0 value is used to indicate that we haven't read any
@@ -1338,12 +1358,24 @@ pub fn ArgsIterator(comptime Iterator: type) type {
             const value = self.iterator.next() orelse return null;
             self.index += 1;
 
-            // We ignore any argument that starts with "+". This is used
-            // to indicate actions and are expected to be parsed out before
-            // this iterator is created.
-            if (value.len > 0 and value[0] == '+') return self.next();
-
-            return value;
+            return switch (self.action_filter) {
+                .none => value,
+                .skip_once => |v| skip_once: {
+                    if (value.len > 0 and
+                        value[0] == '+' and
+                        std.mem.eql(u8, value[1..], v))
+                    {
+                        // Don't skip any more args after this.
+                        self.action_filter = .none;
+                        break :skip_once self.next();
+                    }
+                    break :skip_once value;
+                },
+                .skip_all => if (value.len > 0 and value[0] == '+')
+                    self.next()
+                else
+                    value,
+            };
         }
 
         /// Returns a location for a diagnostic message.
@@ -1353,29 +1385,77 @@ pub fn ArgsIterator(comptime Iterator: type) type {
     };
 }
 
-/// Create an args iterator for the process args. This will skip argv0.
+/// Create an args iterator for the process args. This will skip argv0
+/// and all args starting with `+`.
 pub fn argsIterator(
     alloc_gpa: Allocator,
     args: std.process.Args,
 ) std.process.Args.Iterator.InitError!ArgsIterator(std.process.Args.Iterator) {
+    return argsIteratorWithActionFilter(alloc_gpa, args, .skip_all);
+}
+
+/// Create an args iterator for the process args. This will skip argv0
+/// and args starting with `+` using the given filter.
+pub fn argsIteratorWithActionFilter(
+    alloc_gpa: Allocator,
+    args: std.process.Args,
+    action_filter: ActionFilter,
+) std.process.Args.Iterator.InitError!ArgsIterator(std.process.Args.Iterator) {
     var iter: std.process.Args.Iterator = try .initAllocator(args, alloc_gpa);
     errdefer iter.deinit();
     _ = iter.next(); // skip argv0
-    return .{ .iterator = iter };
+    return .{ .iterator = iter, .action_filter = action_filter };
 }
 
-test "ArgsIterator" {
+test "ArgsIterator skip all args starting with +" {
     const testing = std.testing;
 
     const child = try std.process.Args.IteratorGeneral(.{}).init(
         testing.allocator,
-        "--what +list-things --a=42",
+        "--arg1 +list-things +a +b +c +list-things --a=42",
     );
     const Iter = ArgsIterator(@TypeOf(child));
-    var iter: Iter = .{ .iterator = child };
+    var iter: Iter = .{ .iterator = child, .action_filter = .skip_all };
     defer iter.deinit();
 
-    try testing.expectEqualStrings("--what", iter.next().?);
+    try testing.expectEqualStrings("--arg1", iter.next().?);
+    try testing.expectEqualStrings("--a=42", iter.next().?);
+    try testing.expectEqual(@as(?[]const u8, null), iter.next());
+    try testing.expectEqual(@as(?[]const u8, null), iter.next());
+}
+
+test "ArgsIterator skip no args" {
+    const testing = std.testing;
+
+    const child = try std.process.Args.IteratorGeneral(.{}).init(
+        testing.allocator,
+        "--arg1 +list-things --a=42",
+    );
+    const Iter = ArgsIterator(@TypeOf(child));
+    var iter: Iter = .{ .iterator = child, .action_filter = .none };
+    defer iter.deinit();
+
+    try testing.expectEqualStrings("--arg1", iter.next().?);
+    try testing.expectEqualStrings("+list-things", iter.next().?);
+    try testing.expectEqualStrings("--a=42", iter.next().?);
+    try testing.expectEqual(@as(?[]const u8, null), iter.next());
+    try testing.expectEqual(@as(?[]const u8, null), iter.next());
+}
+
+test "ArgsIterator skip arg starting with + once" {
+    const testing = std.testing;
+
+    const child = try std.process.Args.IteratorGeneral(.{}).init(
+        testing.allocator,
+        "--arg1 +a +b +a --a=42",
+    );
+    const Iter = ArgsIterator(@TypeOf(child));
+    var iter: Iter = .{ .iterator = child, .action_filter = .{ .skip_once = "a" } };
+    defer iter.deinit();
+
+    try testing.expectEqualStrings("--arg1", iter.next().?);
+    try testing.expectEqualStrings("+b", iter.next().?);
+    try testing.expectEqualStrings("+a", iter.next().?);
     try testing.expectEqualStrings("--a=42", iter.next().?);
     try testing.expectEqual(@as(?[]const u8, null), iter.next());
     try testing.expectEqual(@as(?[]const u8, null), iter.next());

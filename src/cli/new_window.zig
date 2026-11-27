@@ -174,7 +174,11 @@ pub const Options = struct {
 ///
 /// Available since: 1.2.0
 pub fn run(alloc: Allocator) !u8 {
-    var iter = try args.argsIterator(alloc, global.args());
+    var iter = try args.argsIteratorWithActionFilter(
+        alloc,
+        global.args(),
+        .{ .skip_once = @tagName(Action.@"new-window") },
+    );
     defer iter.deinit();
 
     var buffer: [1024]u8 = undefined;
@@ -259,4 +263,27 @@ fn runArgs(
     // If we get here, the platform is not supported.
     try stderr.print("+new-window is not supported on this platform.\n", .{});
     return 1;
+}
+
+fn parseTestArgs(opts: *Options, line: []const u8) !void {
+    const testing = std.testing;
+    const child_iter = try std.process.Args.IteratorGeneral(.{}).init(testing.allocator, line);
+    var iter: args.ArgsIterator(@TypeOf(child_iter)) = .{
+        .iterator = child_iter,
+        .action_filter = .{ .skip_once = @tagName(Action.@"new-window") },
+    };
+    defer iter.deinit();
+    try args.parse(Options, testing.allocator, opts, &iter);
+}
+
+test "new-window: forward command args starting with + after -e" {
+    const testing = std.testing;
+    var opts: Options = .{ ._io = testing.io };
+    defer opts.deinit();
+    try parseTestArgs(&opts, "+new-window -e +a +new-window +b");
+    try testing.expectEqual(4, opts._arguments.items.len);
+    try testing.expectEqualStrings("-e", opts._arguments.items[0]);
+    try testing.expectEqualStrings("+a", opts._arguments.items[1]);
+    try testing.expectEqualStrings("+new-window", opts._arguments.items[2]);
+    try testing.expectEqualStrings("+b", opts._arguments.items[3]);
 }

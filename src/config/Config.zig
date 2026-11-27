@@ -4394,7 +4394,11 @@ pub fn loadCliArgs(self: *Config, alloc_gpa: Allocator) !void {
     }
 
     // Initialize our CLI iterator.
-    var iter = try cli.args.argsIterator(alloc_gpa, global.args());
+    var iter = try cli.args.argsIteratorWithActionFilter(
+        alloc_gpa,
+        global.args(),
+        if (global.action()) |action| .{ .skip_once = @tagName(action) } else .none,
+    );
     defer iter.deinit();
     try self.loadIter(alloc_gpa, &iter);
 
@@ -10723,6 +10727,27 @@ test "parse e: command and args" {
     try testing.expectEqualStrings(cmd.direct[0], "echo");
     try testing.expectEqualStrings(cmd.direct[1], "foo");
     try testing.expectEqualStrings(cmd.direct[2], "bar baz");
+}
+
+test "parse e: forward args starting with +" {
+    const testing = std.testing;
+    var cfg = try Config.default(testing.allocator);
+    defer cfg.deinit();
+    const alloc = cfg._arena.?.allocator();
+
+    var it: TestIterator = .{ .data = &.{ "-e", "echo", "+foo", "+bar" } };
+    var args_it: cli.args.ArgsIterator(*TestIterator) = .{
+        .iterator = &it,
+        .action_filter = .none,
+    };
+
+    try cfg.loadIter(alloc, &args_it);
+    const cmd = cfg.@"initial-command".?;
+    try testing.expect(cmd == .direct);
+    try testing.expectEqual(cmd.direct.len, 3);
+    try testing.expectEqualStrings(cmd.direct[0], "echo");
+    try testing.expectEqualStrings(cmd.direct[1], "+foo");
+    try testing.expectEqualStrings(cmd.direct[2], "+bar");
 }
 
 test "clone default" {
